@@ -144,14 +144,28 @@ async function acceptCredentials(session: BrowserSetupSession, data: Json, sdkTo
   otpCode?: string, selectionAttempted = false) {
   if (data.registration_state === 'account_selection_required' && Array.isArray(data.accounts)) {
     const accounts = data.accounts.filter(entry => entry && typeof entry === 'object') as Json[]
-    const accountId = accounts[accounts.length - 1]?.account_id
-    if (selectionAttempted || (typeof accountId !== 'string' && typeof accountId !== 'number')) {
+    if (selectionAttempted || !accounts.length) {
       session.stage = 'error'
       session.error = { kind: 'manual_check' }
       return { session }
     }
-    const selected = await postWeb(session, '/api/auth/native/select-account', { account_id: accountId }, request)
-    return acceptCredentials(session, selected, sdkToken, request, otpCode, true)
+    const tried: string[] = []
+    for (const entry of accounts) {
+      const accountId = entry.id ?? entry.account_id ?? entry.abra_user_id ?? entry.fbid ?? entry.user_id
+      if (typeof accountId !== 'string' && typeof accountId !== 'number') continue
+      let selected: Json
+      try {
+        selected = await postWeb(session, '/api/auth/native/select-account', { account_id: accountId }, request)
+      } catch (error) {
+        tried.push(error instanceof AuthError ? `HTTP ${error.status}` : 'error')
+        continue
+      }
+      if (selected.auth_meta_session || selected.two_factor_required) {
+        return acceptCredentials(session, selected, sdkToken, request, otpCode, true)
+      }
+      tried.push(string(selected.registration_state) ?? 'none')
+    }
+    throw new Error(`Muse account selection did not return a session (tried states: ${tried.join(', ') || 'none'})`)
   }
   if (data.checkpoint_required || data.checkpoint_url || data.reactivation_required || data.account_selection_required) {
     session.stage = 'error'
@@ -181,7 +195,7 @@ async function acceptCredentials(session: BrowserSetupSession, data: Json, sdkTo
     const accounts = Array.isArray(data.accounts) ? data.accounts : null
     const first = accounts?.[0]
     const firstKeys = first && typeof first === 'object' ? Object.keys(first as Json).join(',') : ''
-    throw new Error(`Muse login did not return a session (state: ${state}; accounts: ${accounts ? accounts.length : 'no'}${firstKeys ? `; account keys: ${firstKeys}` : ''})`)
+    throw new Error(`Muse login did not return a session (state: ${state}; keys: ${Object.keys(data).join(',')}; accounts: ${accounts ? accounts.length : 'no'}${firstKeys ? `; account keys: ${firstKeys}` : ''})`)
   }
   const exchanged = await postHatch('/hatch/login', { frl_access_token: frl }, frl, request)
   const access = string(exchanged.access_token)
