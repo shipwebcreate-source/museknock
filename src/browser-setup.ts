@@ -263,7 +263,7 @@ export function browserSetupError(error: unknown): BrowserSetupIssue {
       string(error.problem.detail) ?? string(error.problem.error_description)
     const detail = rawDetail?.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 480)
     return { kind: 'upstream', status: error.status,
-      ...(type && /^[A-Za-z0-9_./-]{1,100}$.test(type) ? { type } : {}),
+      ...(type && /^[A-Za-z0-9_./-]{1,100}$/.test(type) ? { type } : {}),
       ...(detail ? { detail } : {}) }
   }
   if (error instanceof Error && error.message === 'Invalid login step') return { kind: 'invalid_step' }
