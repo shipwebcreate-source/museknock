@@ -139,7 +139,19 @@ export async function encryptWebPassword(password: string, keyId: number, public
   }
 }
 
-async function acceptCredentials(session: BrowserSetupSession, data: Json, sdkToken: string, request: Request) {
+async function acceptCredentials(session: BrowserSetupSession, data: Json, sdkToken: string, request: Request,
+  otpCode?: string, selectionAttempted = false) {
+  if (data.registration_state === 'account_selection_required' && Array.isArray(data.accounts)) {
+    const accounts = data.accounts.filter(entry => entry && typeof entry === 'object') as Json[]
+    const accountId = accounts[accounts.length - 1]?.account_id
+    if (selectionAttempted || (typeof accountId !== 'string' && typeof accountId !== 'number')) {
+      session.stage = 'error'
+      session.error = { kind: 'manual_check' }
+      return { session }
+    }
+    const selected = await postWeb(session, '/api/auth/native/select-account', { account_id: accountId }, request)
+    return acceptCredentials(session, selected, sdkToken, request, otpCode, true)
+  }
   if (data.checkpoint_required || data.checkpoint_url || data.reactivation_required || data.account_selection_required) {
     session.stage = 'error'
     session.error = { kind: 'manual_check' }
@@ -234,7 +246,7 @@ export async function advanceWebLogin(session: BrowserSetupSession, action: stri
     throw new Error('Invalid login step')
   }
   session.error = undefined
-  return acceptCredentials(session, response, sdkToken, request)
+  return acceptCredentials(session, response, sdkToken, request, action === 'otp' ? value : undefined)
 }
 
 export function browserSetupError(error: unknown): BrowserSetupIssue {
